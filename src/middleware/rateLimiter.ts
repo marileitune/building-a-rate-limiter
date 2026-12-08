@@ -17,12 +17,15 @@ export async function rateLimiter(
   }
 
   const key = `rate-limit:${userId}`;
-  const count = await redis.incr(key);
 
-  // Set expiration when a new counter is created
-  if (count === 1) {
-    await redis.expire(key, WINDOW_SIZE_SECONDS);
-  }
+  // Increment the counter and set expiration atomically
+  const result = await redis
+    .multi()
+    .incr(key)
+    .expire(key, WINDOW_SIZE_SECONDS, "NX")
+    .execTyped();
+
+  const count = result[0];
 
   // Reject requests that exceed the limit
   if (count > MAX_REQUESTS) {
