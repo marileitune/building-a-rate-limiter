@@ -1,5 +1,12 @@
 import type { Request, Response, NextFunction } from "express";
 import { redis } from "../config/redis.js";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const RATE_LIMIT_SCRIPT = readFileSync(
+  path.join(process.cwd(), "src", "scripts", "rateLimiter.lua"),
+  "utf8",
+);
 
 const MAX_REQUESTS = 100;
 const WINDOW_SIZE_SECONDS = 60; // 60 seconds
@@ -17,12 +24,12 @@ export async function rateLimiter(
   }
 
   const key = `rate-limit:${userId}`;
-  const count = await redis.incr(key);
 
-  // Set expiration when a new counter is created
-  if (count === 1) {
-    await redis.expire(key, WINDOW_SIZE_SECONDS);
-  }
+  // Execute INCR and EXPIRE atomically using Lua
+  const count = (await redis.eval(RATE_LIMIT_SCRIPT, {
+    keys: [key],
+    arguments: [String(WINDOW_SIZE_SECONDS)],
+  })) as number;
 
   // Reject requests that exceed the limit
   if (count > MAX_REQUESTS) {
